@@ -19,7 +19,6 @@
 # perhaps. What is gained is measured in README.md.
 import Base
 import ./Kernel.bend as K
-import ./Par.bend as Par
 import ./Audio.bend as A
 import ./Model.bend as M
 import ./Greedy.bend as Gr
@@ -41,20 +40,18 @@ def en.go(n: Nat, +i: U32, acc: F32, r: Array<F32> & F32) -> Array<F32> & F32:
     case 1n+p Tuple{a, x}:
       en.go(p, (i + 1 : U32), (acc + sq(x) : F32), Array.get(F32, a, (i + 1 : U32)))
 
-def en.leaf.go(k: Nat, +b: U32, y: Array<F32>, r: Array<F32> & F32) -> Array<F32>:
+def en.all(k: Nat, +b: U32, y: Array<F32>, r: Array<F32> & F32) -> Array<F32> & Array<F32>:
   match k r:
     case 0n Tuple{pcm, e}:
-      y
+      (pcm, y)
     case 1n+p Tuple{pcm, e}:
-      en.leaf.go(p, (b + 1 : U32), Array.set(F32, y, b, e), en.go(320n, (320 * (b + 1 : U32) : U32), 0.0, Array.get(F32, pcm, (320 * (b + 1 : U32) : U32))))
+      en.all(p, (b + 1 : U32), Array.set(F32, y, b, e), en.go(320n, (320 * (b + 1 : U32) : U32), 0.0, Array.get(F32, pcm, (320 * (b + 1 : U32) : U32))))
 
-# blocks [b0, b0 + k) of the samples, into y
-def en.leaf(pcm: Array<F32>, +b0: U32, k: Nat, y: Array<F32>) -> Array<F32>:
-  en.leaf.go(k, b0, y, en.go(320n, (320 * b0 : U32), 0.0, Array.get(F32, pcm, (320 * b0 : U32))))
-
-# the samples back, and the energies of their nb whole blocks (the blocks in parallel)
+# the samples back, and the energies of their nb whole blocks. One pass in order, not parallel: it is a
+# multiplication and an addition per sample (about 1 ns), under a millisecond a minute of sound, and
+# forks that small cost more than they save
 def energy(+nb: Nat, pcm: Array<F32>) -> Array<F32> & Array<F32>:
-  Par.run(~Array<F32>, ~(s => i0 => k => y => en.leaf(s, i0, k, y)), Par.depth(nb, 256n), nb, pcm, K.zeros(nb))
+  en.all(nb, 0, K.zeros(nb), en.go(320n, 0, 0.0, Array.get(F32, pcm, 0)))
 
 # ---- where to cut: the start of the quietest stretch of w blocks among cnt stretches from block lo
 
@@ -149,7 +146,8 @@ def seq(m: M.Model, +lang: U32, +pcm: Array<F32>, ps: List<&2, Piece>) -> List<&
 @unsafe
 def seq.at(mm: M.Model & M.Model, +lang: U32, +pcm: Array<F32>, p: Piece, t: List<&2, Piece>) -> List<&2, Gr.Seg>:
   (m1, m2) = mm
-  List.append(&2, Gr.Seg, piece(m1, lang, pcm, p), seq(m2, lang, pcm, t))
+  +a = piece(m1, lang, pcm, p)
+  List.append(&2, Gr.Seg, a, seq(m2, lang, pcm, t))
 
 # Tree.fold(~Piece, ~List<Seg>, ~append, ~[], ~(piece of the model and the samples), d, ps)
 @unsafe

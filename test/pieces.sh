@@ -19,7 +19,7 @@ for item in "$@"; do
   if cmp -s "$out/$name.par.txt" "$out/$name.seq.txt"; then one="at once = in order"; else one="AT ONCE DIFFERS FROM IN ORDER"; bad=1; fi
   i=0; items=()
   while read -r off n; do
-    nix shell nixpkgs#sox -c sox "$wav" "$out/$name.p$i.wav" trim "${off}s" "${n}s"
+    nix shell "${NIXPKGS:-github:NixOS/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6}#sox" -c sox "$wav" "$out/$name.p$i.wav" trim "${off}s" "${n}s"
     items+=("$out/$name.p$i.wav:$lang"); i=$((i + 1))
   done <"$out/$name.cuts"
   if THREADS=$threads bash "$here/gate.sh" "$ours" "$model" "$out/gate" "${items[@]}" >"$out/$name.gate.txt"; then two="each piece = whisper.cpp"; else two="A PIECE DIFFERS FROM whisper.cpp"; bad=1; fi

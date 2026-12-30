@@ -9,7 +9,9 @@
 set -euo pipefail
 ours=${1:?usage: gate.sh WHISPER MODEL.bin OUTDIR WAV:LANG...}; model=$2; out=$3; shift 3
 threads=${THREADS:-6}
-cli=$(nix build --no-link --print-out-paths nixpkgs#whisper-cpp)/bin/whisper-cli
+# whisper.cpp 1.9.5: the nixpkgs revision the flake pins (NIXPKGS: another)
+np=${NIXPKGS:-github:NixOS/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6}
+cli=$(nix build --no-link --print-out-paths "$np#whisper-cpp")/bin/whisper-cli
 mkdir -p "$out"
 bad=0
 for item in "$@"; do
