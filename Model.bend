@@ -17,19 +17,23 @@ type Attn is Type:
   Attn{qkv: Array<F32>, qkvb: List<&2, F32>, ow: Array<F32>, ob: List<&2, F32>}
 
 type Cross is Type:
-  Cross{qw: Array<F32>, qb: List<&2, F32>, kv: Array<F32>, kvb: List<&2, F32>, ow: Array<F32>, ob: List<&2, F32>}
+  Cross{qw: Array<TA.T8>, qb: List<&2, F32>, kv: Array<F32>, kvb: List<&2, F32>, ow: Array<TA.T8>, ob: List<&2, F32>}
+
+# a decoder self-attention: its matrices in cells of 8 (Kernel.pack), for one position at a time
+type DAttn is Type:
+  DAttn{qkv: Array<TA.T8>, qkvb: List<&2, F32>, ow: Array<TA.T8>, ob: List<&2, F32>}
 
 type EncL is Type:
   EncL{ln1w: List<&2, F32>, ln1b: List<&2, F32>, attn: Attn, ln2w: List<&2, F32>, ln2b: List<&2, F32>, m1w: Array<F32>, m1b: List<&2, F32>, m2w: Array<F32>, m2b: List<&2, F32>}
 
 type DecL is Type:
-  DecL{ln1w: List<&2, F32>, ln1b: List<&2, F32>, attn: Attn, ln2w: List<&2, F32>, ln2b: List<&2, F32>, cross: Cross, ln3w: List<&2, F32>, ln3b: List<&2, F32>, m1w: Array<F32>, m1b: List<&2, F32>, m2w: Array<F32>, m2b: List<&2, F32>}
+  DecL{ln1w: List<&2, F32>, ln1b: List<&2, F32>, attn: DAttn, ln2w: List<&2, F32>, ln2b: List<&2, F32>, cross: Cross, ln3w: List<&2, F32>, ln3b: List<&2, F32>, m1w: Array<TA.T8>, m1b: List<&2, F32>, m2w: Array<TA.T8>, m2b: List<&2, F32>}
 
 type Enc is Type:
   Enc{c1w: Array<F32>, c1b: List<&2, F32>, c2w: Array<F32>, c2b: List<&2, F32>, pos: Array<F32>, layers: List<&1, EncL>, lnw: List<&2, F32>, lnb: List<&2, F32>}
 
 type Dec is Type:
-  Dec{tok: Array<F32>, pos: Array<F32>, layers: List<&1, DecL>, lnw: List<&2, F32>, lnb: List<&2, F32>}
+  Dec{tok: Array<F32>, tok8: Array<TA.T8>, pos: Array<F32>, layers: List<&1, DecL>, lnw: List<&2, F32>, lnb: List<&2, F32>}
 
 type Model is Type:
   Model{hp: G.HP, mel: Mel.Cfg, vocab: List<&2, List<&2, U32>>, enc: Enc, dec: Dec}
@@ -133,7 +137,7 @@ def cross(+pre: String, +d: Nat) -> Get(Cross):
     vb : List<&2, F32> <- vec(pre ++ ".value.bias")
     ow : Array<F32> <- arr(pre ++ ".out.weight")
     ob : List<&2, F32> <- vec(pre ++ ".out.bias")
-    return Cross{qw, qb, cat2(Nat.mul(d, d), kw, vw), List.append(&2, F32, zeros.l(d), vb), ow, ob}
+    return Cross{K.pack(d, d, qw), qb, cat2(Nat.mul(d, d), kw, vw), List.append(&2, F32, zeros.l(d), vb), K.pack(d, d, ow), ob}
 
 def enc.layer(+pre: String, +d: Nat) -> Get(EncL):
   do Get<EncL>:
@@ -148,6 +152,11 @@ def enc.layer(+pre: String, +d: Nat) -> Get(EncL):
     m2b : List<&2, F32> <- vec(pre ++ ".mlp.2.bias")
     return EncL{ln1w, ln1b, at, ln2w, ln2b, m1w, m1b, m2w, m2b}
 
+def dattn.of(+d: Nat, a: Attn) -> DAttn:
+  match a:
+    case Attn{qkv, qkvb, ow, ob}:
+      DAttn{K.pack(Nat.mul(3n, d), d, qkv), qkvb, K.pack(d, d, ow), ob}
+
 def dec.layer(+pre: String, +d: Nat) -> Get(DecL):
   do Get<DecL>:
     ln1w : List<&2, F32> <- vec(pre ++ ".attn_ln.weight")
@@ -159,10 +168,10 @@ def dec.layer(+pre: String, +d: Nat) -> Get(DecL):
     ln3w : List<&2, F32> <- vec(pre ++ ".mlp_ln.weight")
     ln3b : List<&2, F32> <- vec(pre ++ ".mlp_ln.bias")
     m1w : Array<F32> <- arr(pre ++ ".mlp.0.weight")
-    m1b : List<&2, F32> <- vec(pre ++ ".mlp.0.bias")
+    +m1b : List<&2, F32> <- vec(pre ++ ".mlp.0.bias")
     m2w : Array<F32> <- arr(pre ++ ".mlp.2.weight")
     m2b : List<&2, F32> <- vec(pre ++ ".mlp.2.bias")
-    return DecL{ln1w, ln1b, at, ln2w, ln2b, cr, ln3w, ln3b, m1w, m1b, m2w, m2b}
+    return DecL{ln1w, ln1b, dattn.of(d, at), ln2w, ln2b, cr, ln3w, ln3b, K.pack(List.length(&2, F32, m1b), d, m1w), m1b, K.pack(d, List.length(&2, F32, m1b), m2w), m2b}
 
 def enc.layers(n: Nat, +i: Nat, +d: Nat) -> Get(List<&1, EncL>):
   match n:
@@ -196,21 +205,26 @@ def enc(+n_mels: Nat, +d: Nat, +layers: Nat) -> Get(Enc):
     lnb : List<&2, F32> <- vec("encoder.ln_post.bias")
     return Enc{perm(d, n_mels, c1w), c1b, perm(d, d, c2w), c2b, pos, ls, lnw, lnb}
 
-def dec(+d: Nat, +layers: Nat) -> Get(Dec):
+def dec.fin(pos: Array<F32>, ls: List<&1, DecL>, lnw: List<&2, F32>, lnb: List<&2, F32>, p: TA.PK) -> Dec:
+  match p:
+    case TA.PK{tok, tok8}:
+      Dec{tok, tok8, pos, ls, lnw, lnb}
+
+def dec(+nv: Nat, +d: Nat, +layers: Nat) -> Get(Dec):
   do Get<Dec>:
     tok : Array<F32> <- arr("decoder.token_embedding.weight")
     pos : Array<F32> <- arr("decoder.positional_embedding")
     ls : List<&1, DecL> <- dec.layers(layers, 0n, d)
     lnw : List<&2, F32> <- vec("decoder.ln.weight")
     lnb : List<&2, F32> <- vec("decoder.ln.bias")
-    return Dec{tok, pos, ls, lnw, lnb}
+    return dec.fin(pos, ls, lnw, lnb, K.pack.both(nv, d, tok))
 
 def both(h: G.HP) -> Get(Enc & Dec):
   match h:
-    case G.HP{n_vocab, n_audio_ctx, +n_audio_state, n_audio_head, n_audio_layer, n_text_ctx, +n_text_state, n_text_head, n_text_layer, n_mels, ftype}:
+    case G.HP{+n_vocab, n_audio_ctx, +n_audio_state, n_audio_head, n_audio_layer, n_text_ctx, +n_text_state, n_text_head, n_text_layer, n_mels, ftype}:
       do Get<Enc & Dec>:
         e : Enc <- enc(n_mels, n_audio_state, n_audio_layer)
-        d : Dec <- dec(n_text_state, n_text_layer)
+        d : Dec <- dec(n_vocab, n_text_state, n_text_layer)
         return (e, d)
 
 def model.fin(+h: G.HP, c: Mel.Cfg, vocab: List<&2, List<&2, U32>>, r: TS & (Enc & Dec)) -> Result<&1, &1, List<&2, String>, Model>:

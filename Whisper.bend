@@ -157,15 +157,10 @@ def w.c(+c: Cn, +plen: Nat, +seek: U32, +seek_end: U32, enc: M.Enc, mel: Array<F
     case D.SO{s, logits}:
       w.d(c, plen, seek, seek_end, enc, mel, s, Gr.prob(cn.nv(c), T.nosp(cn.sp(c)), logits))
 
-def w.b(+c: Cn, +prompt: List<&2, U32>, +seek: U32, +seek_end: U32, enc: M.Enc, mel: Array<F32>, tok: Array<F32>, pos: Array<F32>, +lnw: List<&2, F32>, +lnb: List<&2, F32>, r: D.CI) -> WR:
-  match r:
-    case D.CI{ls, cs, x}:
-      w.c(c, List.length(&2, U32, prompt), seek, seek_end, enc, mel, D.feed(0n, prompt, cn.t(c), cn.d(c), cn.th(c), cn.nv(c), D.DS{M.Dec{tok, pos, ls, lnw, lnb}, cs}))
-
 def w.a(+c: Cn, +prompt: List<&2, U32>, +seek: U32, +seek_end: U32, dec: M.Dec, r: E.ER) -> WR:
-  match dec r:
-    case M.Dec{tok, pos, ls, +lnw, +lnb} E.ER{enc, mel, out}:
-      w.b(c, prompt, seek, seek_end, enc, mel, tok, pos, lnw, lnb, D.caches(cn.t(c), cn.d(c), cn.th(c), cn.ctx(c), ls, out))
+  match r:
+    case E.ER{enc, mel, out}:
+      w.c(c, List.length(&2, U32, prompt), seek, seek_end, enc, mel, D.feed(0n, prompt, cn.t(c), cn.d(c), cn.th(c), cn.nv(c), D.ready(cn.t(c), cn.d(c), cn.th(c), cn.ctx(c), dec, out)))
 
 # the window at frame `seek` of a spectrogram of n_len frames, after the tokens `prompt`
 def window(+c: Cn, +prompt: List<&2, U32>, +seek: U32, +seek_end: U32, enc: M.Enc, dec: M.Dec, +n_len: Nat, mel: Array<F32>) -> WR:

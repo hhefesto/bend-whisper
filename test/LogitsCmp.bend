@@ -27,15 +27,10 @@ def so.out(r: D.SO) -> Array<F32>:
     case D.SO{s, out}:
       out
 
-def dec.b(+t: Nat, +d: Nat, +heads: Nat, +nv: Nat, tok: Array<F32>, pos: Array<F32>, +lnw: List<&2, F32>, +lnb: List<&2, F32>, +ids: List<&2, U32>, r: D.CI) -> Array<F32>:
-  match r:
-    case D.CI{ls, cs, x}:
-      so.out(D.feed(0n, ids, t, d, heads, nv, D.DS{M.Dec{tok, pos, ls, lnw, lnb}, cs}))
-
 def dec.a(+t: Nat, +d: Nat, +heads: Nat, +nv: Nat, +n_ctx: Nat, dec: M.Dec, +ids: List<&2, U32>, r: E.ER) -> Array<F32>:
-  match dec r:
-    case M.Dec{tok, pos, ls, +lnw, +lnb} E.ER{enc, mel, out}:
-      dec.b(t, d, heads, nv, tok, pos, lnw, lnb, ids, D.caches(t, d, heads, n_ctx, ls, out))
+  match r:
+    case E.ER{enc, mel, out}:
+      so.out(D.feed(0n, ids, t, d, heads, nv, D.ready(t, d, heads, n_ctx, dec, out)))
 
 def logits(m: M.Model, mel: Mel.Mel, +ids: List<&2, U32>) -> Array<F32>:
   match m mel:

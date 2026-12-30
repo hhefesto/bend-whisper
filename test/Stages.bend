@@ -28,36 +28,22 @@ def cell(r: D.SO) -> String:
     case D.SO{s, out}:
       F32.show(Pair.snd(Array<F32>, F32, Array.get(F32, out, 0)))
 
-def cell.ci(r: D.CI) -> D.CI & String:
-  (r, "-")
-
-def cell.er(r: E.ER) -> E.ER & String:
-  (r, "-")
-
-def ds.of(tok: Array<F32>, pos: Array<F32>, +lnw: List<&2, F32>, +lnb: List<&2, F32>, r: D.CI) -> D.DS:
-  match r:
-    case D.CI{ls, cs, x}:
-      D.DS{M.Dec{tok, pos, ls, lnw, lnb}, cs}
-
-def run.c(+t: Nat, +d: Nat, +th: Nat, +nv: Nat, +t0: Nat, +t1: Nat, +t2: Nat, tok: Array<F32>, pos: Array<F32>, +lnw: List<&2, F32>, +lnb: List<&2, F32>, rs: D.CI & String) -> IO(Unit):
-  (r, s) = rs
+def run.c(+t: Nat, +d: Nat, +th: Nat, +nv: Nat, +t0: Nat, +t1: Nat, +t2: Nat, s: D.DS) -> IO(Unit):
   do IO<Unit>:
-    IO.print("a key: " ++ s)
     +t3 : Nat <- IO.now()
-    so : D.SO = D.feed(0n, [50258, 50259, 50359], t, d, th, nv, ds.of(tok, pos, lnw, lnb, r))
+    so : D.SO = D.feed(0n, [50258, 50259, 50359], t, d, th, nv, s)
     so2 : D.SO = steps(1n, 3n, t, d, th, nv, so)
     +t4 : Nat <- IO.now()
     IO.print("a logit: " ++ cell(steps(20n, 4n, t, d, th, nv, so2)))
     +t5 : Nat <- IO.now()
     IO.print("ms: mel " ++ Nat.show(Nat.sub(t1, t0)) ++ ", encoder " ++ Nat.show(Nat.sub(t2, t1)) ++ ", cross keys and values " ++ Nat.show(Nat.sub(t3, t2)) ++ ", prompt (3 tokens) and 1 position " ++ Nat.show(Nat.sub(t4, t3)) ++ ", 20 positions " ++ Nat.show(Nat.sub(t5, t4)))
 
-def run.b(+t: Nat, +d: Nat, +th: Nat, +nv: Nat, +ctx: Nat, +t0: Nat, +t1: Nat, dec: M.Dec, rs: E.ER & String) -> IO(Unit):
-  match dec rs:
-    case M.Dec{tok, pos, ls, +lnw, +lnb} Tuple{E.ER{enc, mel, out}, s}:
+def run.b(+t: Nat, +d: Nat, +th: Nat, +nv: Nat, +ctx: Nat, +t0: Nat, +t1: Nat, dec: M.Dec, r: E.ER) -> IO(Unit):
+  match r:
+    case E.ER{enc, mel, out}:
       do IO<Unit>:
-        IO.print("an encoder cell: " ++ s)
         +t2 : Nat <- IO.now()
-        run.c(t, d, th, nv, t0, t1, t2, tok, pos, lnw, lnb, cell.ci(D.caches(t, d, th, ctx, ls, out)))
+        run.c(t, d, th, nv, t0, t1, t2, D.ready(t, d, th, ctx, dec, out))
 
 def run.a(m: M.Model, +t0: Nat, mel: Mel.Mel) -> IO(Unit):
   match m mel:
@@ -65,7 +51,7 @@ def run.a(m: M.Model, +t0: Nat, mel: Mel.Mel) -> IO(Unit):
       do IO<Unit>:
         IO.print("frames " ++ Nat.show(n_len))
         +t1 : Nat <- IO.now()
-        run.b(n_audio_ctx, n_text_state, n_text_head, n_vocab, n_text_ctx, t0, t1, dec, cell.er(E.encode(n_audio_ctx, n_audio_state, n_audio_head, n_mels, enc, n_len, data, 0n)))
+        run.b(n_audio_ctx, n_text_state, n_text_head, n_vocab, n_text_ctx, t0, t1, dec, E.encode(n_audio_ctx, n_audio_state, n_audio_head, n_mels, enc, n_len, data, 0n))
 
 def cfg.of(m: M.Model) -> M.Model & Mel.Cfg:
   match m:

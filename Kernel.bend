@@ -322,3 +322,21 @@ def argmax.go(n: Nat, +i: U32, +bi: U32, +bx: F32, r: Array<F32> & F32) -> Array
 
 def argmax(n: Nat, +i: U32, a: Array<F32>) -> Array<F32> & U32:
   argmax.go(n, i, i, neg.inf(), Array.get(F32, a, i))
+
+# ---- cells of 8 (bend-ml-tensor-array's T8): m lines of k numbers as m * cells(k) cells, a line's
+# numbers 8 to a cell, zeros after the last
+
+def cells(k: Nat) -> Nat:
+  Nat.div(Nat.add(k, 7n), 8n)
+
+# the lines packed, and the array handed back
+def pack.both(+m: Nat, +k: Nat, w: Array<F32>) -> TA.PK:
+  TA.pk_pack(m, cells(k), k, U32.from_nat(k), 1, w)
+
+def pack.t(p: TA.PK) -> Array<TA.T8>:
+  match p:
+    case TA.PK{a, t}:
+      t
+
+def pack(+m: Nat, +k: Nat, w: Array<F32>) -> Array<TA.T8>:
+  pack.t(pack.both(m, k, w))
