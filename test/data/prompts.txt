@@ -1,0 +1,12 @@
+Hello, world!
+The quick brown fox jumps over the lazy dog.
+I don't know what you're saying; they've said we'll see, it's fine, I'm here, he'd go.
+Bend, Haskell, telomare, functor, adjunction, HVM2 and NixOS 24.11.
+Me llamo Daniel y hablo español: ¿cómo estás? ¡Qué niño tan pequeño!
+3D printing costs $1,234.56 (about 99%) in 2026...
+  two  leading spaces,	a tab and trailing spaces   
+"Quotes" 'single' `back` [brackets] {braces} <angle> a/b\c x=y+z*w^2 #tag @user
+naïve café déjà vu — em-dash … ellipsis “smart quotes”
+日本語のテキスト и русский текст
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+it's'nt 're've'll'd'm't's

@@ -83,12 +83,19 @@ def bytes(path: String) -> IO(List<&2, U32>):
     r : File & Result<&1, &1, U32 & String, U32> <- File.size(f)
     bytes.a(r)
 
+def read.ok(ok: Bool, path: String, s: Signal) -> IO(Signal):
+  match ok:
+    case True{}:
+      IO.pure(Signal, s)
+    case False{}:
+      IO.die(Signal, 1, path ++ ": not 16 kHz, the rate Whisper hears at (resample it first: sox IN.wav -r 16000 OUT.wav)")
+
 def read.at(+path: String, a: Maybe<&1, Signal>) -> IO(Signal):
   match a:
     case None{}:
       IO.die(Signal, 1, path ++ ": not a PCM16 WAV file of one or two channels")
-    case Some{v}:
-      IO.pure(Signal, v)
+    case Some{Signal{+rate, n, pcm}}:
+      read.ok(U32.is_eq(rate, 16000), path, Signal{rate, n, pcm})
 
 # the signal of a WAV file
 def read(+path: String) -> IO(Signal):

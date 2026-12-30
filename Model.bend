@@ -252,3 +252,126 @@ def load(path: String) -> IO(Model):
   do IO<Model>:
     raw : G.Raw <- G.read(path)
     load.at(model(raw))
+
+# ---- two handles to one model
+#
+# `fork` gives two models over the same weights: every array is shared (Base's Array.fork: two handles
+# to one block, no copy), every record and list around them is built twice. A model's lists of layers
+# are affine, and an affine list has one owner at run time too: a def that hands one such list to two
+# users (as a + parameter of an @unsafe def would) leaves the second with cells the first has freed.
+# So the weights are shared here, array by array, and nothing else is.
+#
+# What nothing checks (these defs are @unsafe): that no user writes a weight. Nothing in this library
+# does: Encoder.bend and Decoder.bend only read them.
+
+@unsafe
+def fork.attn.at(+qkv: Array<F32>, +qkvb: List<&2, F32>, +ow: Array<F32>, +ob: List<&2, F32>) -> Attn & Attn:
+  (Attn{qkv, qkvb, ow, ob}, Attn{qkv, qkvb, ow, ob})
+
+@unsafe
+def fork.attn(a: Attn) -> Attn & Attn:
+  match a:
+    case Attn{qkv, qkvb, ow, ob}:
+      fork.attn.at(qkv, qkvb, ow, ob)
+
+@unsafe
+def fork.cross.at(+qw: Array<TA.T8>, +qb: List<&2, F32>, +kv: Array<F32>, +kvb: List<&2, F32>, +ow: Array<TA.T8>, +ob: List<&2, F32>) -> Cross & Cross:
+  (Cross{qw, qb, kv, kvb, ow, ob}, Cross{qw, qb, kv, kvb, ow, ob})
+
+@unsafe
+def fork.cross(a: Cross) -> Cross & Cross:
+  match a:
+    case Cross{qw, qb, kv, kvb, ow, ob}:
+      fork.cross.at(qw, qb, kv, kvb, ow, ob)
+
+@unsafe
+def fork.dattn.at(+qkv: Array<TA.T8>, +qkvb: List<&2, F32>, +ow: Array<TA.T8>, +ob: List<&2, F32>) -> DAttn & DAttn:
+  (DAttn{qkv, qkvb, ow, ob}, DAttn{qkv, qkvb, ow, ob})
+
+@unsafe
+def fork.dattn(a: DAttn) -> DAttn & DAttn:
+  match a:
+    case DAttn{qkv, qkvb, ow, ob}:
+      fork.dattn.at(qkv, qkvb, ow, ob)
+
+@unsafe
+def fork.encl.at(+ln1w: List<&2, F32>, +ln1b: List<&2, F32>, at: Attn & Attn, +ln2w: List<&2, F32>, +ln2b: List<&2, F32>, +m1w: Array<F32>, +m1b: List<&2, F32>, +m2w: Array<F32>, +m2b: List<&2, F32>) -> EncL & EncL:
+  (a1, a2) = at
+  (EncL{ln1w, ln1b, a1, ln2w, ln2b, m1w, m1b, m2w, m2b}, EncL{ln1w, ln1b, a2, ln2w, ln2b, m1w, m1b, m2w, m2b})
+
+@unsafe
+def fork.encl(l: EncL) -> EncL & EncL:
+  match l:
+    case EncL{ln1w, ln1b, attn, ln2w, ln2b, m1w, m1b, m2w, m2b}:
+      fork.encl.at(ln1w, ln1b, fork.attn(attn), ln2w, ln2b, m1w, m1b, m2w, m2b)
+
+@unsafe
+def fork.decl.at(+ln1w: List<&2, F32>, +ln1b: List<&2, F32>, at: DAttn & DAttn, +ln2w: List<&2, F32>, +ln2b: List<&2, F32>, cr: Cross & Cross, +ln3w: List<&2, F32>, +ln3b: List<&2, F32>, +m1w: Array<TA.T8>, +m1b: List<&2, F32>, +m2w: Array<TA.T8>, +m2b: List<&2, F32>) -> DecL & DecL:
+  (a1, a2) = at
+  (c1, c2) = cr
+  (DecL{ln1w, ln1b, a1, ln2w, ln2b, c1, ln3w, ln3b, m1w, m1b, m2w, m2b}, DecL{ln1w, ln1b, a2, ln2w, ln2b, c2, ln3w, ln3b, m1w, m1b, m2w, m2b})
+
+@unsafe
+def fork.decl(l: DecL) -> DecL & DecL:
+  match l:
+    case DecL{ln1w, ln1b, attn, ln2w, ln2b, cross, ln3w, ln3b, m1w, m1b, m2w, m2b}:
+      fork.decl.at(ln1w, ln1b, fork.dattn(attn), ln2w, ln2b, fork.cross(cross), ln3w, ln3b, m1w, m1b, m2w, m2b)
+
+def fork.encls.at(h: EncL & EncL, t: List<&1, EncL> & List<&1, EncL>) -> List<&1, EncL> & List<&1, EncL>:
+  (h1, h2) = h
+  (t1, t2) = t
+  (h1 <> t1, h2 <> t2)
+
+@unsafe
+def fork.encls(ls: List<&1, EncL>) -> List<&1, EncL> & List<&1, EncL>:
+  match ls:
+    case Nil{}:
+      (Nil{}, Nil{})
+    case l <> t:
+      fork.encls.at(fork.encl(l), fork.encls(t))
+
+def fork.decls.at(h: DecL & DecL, t: List<&1, DecL> & List<&1, DecL>) -> List<&1, DecL> & List<&1, DecL>:
+  (h1, h2) = h
+  (t1, t2) = t
+  (h1 <> t1, h2 <> t2)
+
+@unsafe
+def fork.decls(ls: List<&1, DecL>) -> List<&1, DecL> & List<&1, DecL>:
+  match ls:
+    case Nil{}:
+      (Nil{}, Nil{})
+    case l <> t:
+      fork.decls.at(fork.decl(l), fork.decls(t))
+
+@unsafe
+def fork.enc.at(+c1w: Array<F32>, +c1b: List<&2, F32>, +c2w: Array<F32>, +c2b: List<&2, F32>, +pos: Array<F32>, ls: List<&1, EncL> & List<&1, EncL>, +lnw: List<&2, F32>, +lnb: List<&2, F32>) -> Enc & Enc:
+  (l1, l2) = ls
+  (Enc{c1w, c1b, c2w, c2b, pos, l1, lnw, lnb}, Enc{c1w, c1b, c2w, c2b, pos, l2, lnw, lnb})
+
+@unsafe
+def fork.enc(e: Enc) -> Enc & Enc:
+  match e:
+    case Enc{c1w, c1b, c2w, c2b, pos, layers, lnw, lnb}:
+      fork.enc.at(c1w, c1b, c2w, c2b, pos, fork.encls(layers), lnw, lnb)
+
+@unsafe
+def fork.dec.at(+tok: Array<F32>, +tok8: Array<TA.T8>, +pos: Array<F32>, ls: List<&1, DecL> & List<&1, DecL>, +lnw: List<&2, F32>, +lnb: List<&2, F32>) -> Dec & Dec:
+  (l1, l2) = ls
+  (Dec{tok, tok8, pos, l1, lnw, lnb}, Dec{tok, tok8, pos, l2, lnw, lnb})
+
+@unsafe
+def fork.dec(d: Dec) -> Dec & Dec:
+  match d:
+    case Dec{tok, tok8, pos, layers, lnw, lnb}:
+      fork.dec.at(tok, tok8, pos, fork.decls(layers), lnw, lnb)
+
+def fork.at(+hp: G.HP, +mel: Mel.Cfg, +vocab: List<&2, List<&2, U32>>, e: Enc & Enc, d: Dec & Dec) -> Model & Model:
+  (e1, e2) = e
+  (d1, d2) = d
+  (Model{hp, mel, vocab, e1, d1}, Model{hp, mel, vocab, e2, d2})
+
+@unsafe
+def fork(m: Model) -> Model & Model:
+  match m:
+    case Model{+hp, +mel, +vocab, enc, dec}:
+      fork.at(hp, mel, vocab, fork.enc(enc), fork.dec(dec))

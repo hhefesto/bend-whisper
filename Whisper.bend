@@ -17,6 +17,7 @@ import ./Encoder.bend as E
 import ./Decoder.bend as D
 import ./Tokens.bend as T
 import ./Greedy.bend as Gr
+import ./Bpe.bend as Bp
 
 # ---- what a run is given: the model's sizes, its special tokens, and the prompt's fixed end
 
@@ -220,26 +221,35 @@ def tr.c(+h: G.HP, +cfg: Mel.Cfg, +vocab: List<&2, List<&2, U32>>, r: AR) -> M.M
     case AR{enc, dec, mel, segs}:
       (M.Model{h, cfg, vocab, enc, dec}, segs)
 
-def tr.b(+h: G.HP, +cfg: Mel.Cfg, +vocab: List<&2, List<&2, U32>>, +c: Cn, +seek_end: U32, enc: M.Enc, dec: M.Dec, m: Mel.Mel) -> M.Model & List<&2, Gr.Seg>:
+def tr.b(+h: G.HP, +cfg: Mel.Cfg, +vocab: List<&2, List<&2, U32>>, +c: Cn, +init: List<&2, U32>, +seek_end: U32, enc: M.Enc, dec: M.Dec, m: Mel.Mel) -> M.Model & List<&2, Gr.Seg>:
   match m:
     case Mel.Mel{+n_len, n_mel, data}:
-      tr.c(h, cfg, vocab, all.go(Nat.add(U32.to_nat(seek_end), 1n), c, 0, seek_end, [], n_len, [], wnd(U32.is_lt(10, seek_end), c, [], 0, seek_end, enc, dec, n_len, data)))
+      tr.c(h, cfg, vocab, all.go(Nat.add(U32.to_nat(seek_end), 1n), c, 0, seek_end, cond(c, init, 0, seek_end), n_len, [], wnd(U32.is_lt(10, seek_end), c, cond(c, init, 0, seek_end), 0, seek_end, enc, dec, n_len, data)))
 
-# the segments of a 16 kHz signal in the language `lang` (Tokens.lang), and the model handed back
-def transcribe(m: M.Model, +lang: U32, a: A.Signal) -> M.Model & List<&2, Gr.Seg>:
+# the segments of a 16 kHz signal in the language `lang` (Tokens.lang), and the model handed back. `init`
+# is the text before it, as tokens (whisper.cpp's initial prompt: what the first window is conditioned on)
+def transcribe(m: M.Model, +lang: U32, +init: List<&2, U32>, a: A.Signal) -> M.Model & List<&2, Gr.Seg>:
   match m a:
     case M.Model{+h, +cfg, +vocab, enc, dec} A.Signal{rate, +n, pcm}:
-      tr.b(h, cfg, vocab, cn(h, vocab, lang), U32.from_nat(frames(n)), enc, dec, Mel.mel(cfg, n, pcm))
+      tr.b(h, cfg, vocab, cn(h, vocab, lang), init, U32.from_nat(frames(n)), enc, dec, Mel.mel(cfg, n, pcm))
 
 # ---- text
 
-# the bytes of the text tokens (those under eot) of `toks`
-def bytes(+vocab: List<&2, List<&2, U32>>, +eot: U32, toks: List<&2, U32>) -> List<&2, U32>:
+# the text tokens (those under eot) of `toks`, as places in the vocabulary
+def text.ids(+eot: U32, toks: List<&2, U32>) -> List<&2, Nat>:
   match toks:
     case Nil{}:
       []
     case Con{+id, t}:
-      List.append(&2, U32, Bool.pick(List<&2, U32>, U32.is_lt(id, eot), Maybe.default(&2, List<&2, U32>, List.get(&2, List<&2, U32>, vocab, U32.to_nat(id)), []), []), bytes(vocab, eot, t))
+      List.append(&2, Nat, Bool.pick(List<&2, Nat>, U32.is_lt(id, eot), [U32.to_nat(id)], []), text.ids(eot, t))
+
+# their bytes: Bpe.decode, a homomorphism (LAWS.bend's bpe.app)
+def bytes(+vocab: List<&2, List<&2, U32>>, +eot: U32, toks: List<&2, U32>) -> List<&2, U32>:
+  Bp.decode(~U32, vocab, text.ids(eot, toks))
+
+# the tokens of a text, as whisper.cpp's tokenize gives them (None when a byte begins no token)
+def tokens(+vocab: List<&2, List<&2, U32>>, +text: List<&2, U32>) -> Maybe<&2, List<&2, Nat>>:
+  Bp.encode(~U32, ~U32.is_eq, ~U32.to_nat, vocab, text)
 
 def seg.toks(s: Gr.Seg) -> List<&2, U32>:
   match s:

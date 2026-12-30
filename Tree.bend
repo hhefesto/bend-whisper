@@ -9,7 +9,7 @@
 #                the other.
 # Segments.bend's runner is this fold with the model's weights handed to every leaf; a template's
 # function is closed, so the weights cannot be in f, and that runner is a twin written with Array.fork
-# (@unsafe): that the twin is this fold is by reading, and by test/SegEq.bend, not by the kernel.
+# (@unsafe): that the twin is this fold is by reading, and by test/pieces.sh, not by the kernel.
 import Base
 import hhefesto-squares@1.0.0.0/bend-squares/Free.bend as R
 
