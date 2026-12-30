@@ -10,6 +10,7 @@ import ../Ggml.bend as G
 import ../Model.bend as M
 import ../Encoder.bend as E
 import ../Decoder.bend as D
+import ../Greedy.bend as Gr
 
 def mel.of(+c: Mel.Cfg, a: A.Signal) -> Mel.Mel:
   match a:
@@ -54,13 +55,54 @@ def ora.read(path: String, +cells: Nat) -> IO(Array<F32>):
     r : File & (Array<F32> & Result<&1, &1, U32 & String, U32>) <- BR.read_f32_into(f, 0, 0, U32.from_nat(cells), K.zeros(cells), 0)
     ora.fin(r)
 
-def cmp.c(mx: String, i: U32, r: Array<F32> & U32) -> String:
+# how far the timestamps together are above the likeliest text token (whisper.cpp chooses a timestamp
+# when this is positive): log sum exp over [50364, nv) less the largest of [0, 50258)
+def mg.c(+lts: F32, r: Array<F32> & F32) -> Array<F32> & F32:
+  (a, mtx) = r
+  (a, (lts - mtx : F32))
+
+def mg.b(+mts: F32, r: Array<F32> & F32) -> Array<F32> & F32:
+  (a, s) = r
+  mg.c((F32.log(s) + mts : F32), K.max(50258n, 0, a))
+
+def mg.a(+nv: Nat, r: Array<F32> & F32) -> Array<F32> & F32:
+  (a, +mts) = r
+  mg.b(mts, Gr.sumexp(Nat.sub(nv, 50364n), 50364, mts, 0.0, a))
+
+def margin(+nv: Nat, a: Array<F32>) -> Array<F32> & F32:
+  mg.a(nv, K.max(Nat.sub(nv, 50364n), 50364, a))
+
+# the root of the mean square of a - b
+def rms.go(n: Nat, +i: U32, acc: F32, ra: Array<F32> & F32, rb: Array<F32> & F32) -> (Array<F32> & Array<F32>) & F32:
+  match n ra rb:
+    case 0n Tuple{a, x} Tuple{b, y}:
+      ((a, b), acc)
+    case 1n+p Tuple{a, x} Tuple{b, y}:
+      rms.go(p, (i + 1 : U32), (acc + K.sq((x - y : F32)) : F32), Array.get(F32, a, (i + 1 : U32)), Array.get(F32, b, (i + 1 : U32)))
+
+def cmp.g(s: String, r: Array<F32> & F32) -> String:
+  (b, m) = r
+  s ++ " oracle's " ++ F32.show(m)
+
+def cmp.f(+nv: Nat, s: String, b: Array<F32>, r: Array<F32> & F32) -> String:
+  (a, m) = r
+  cmp.g(s ++ " timestamps over text: " ++ F32.show(m), margin(nv, b))
+
+def cmp.e(+nv: Nat, s: String, r: (Array<F32> & Array<F32>) & F32) -> String:
+  match r:
+    case Tuple{Tuple{a, b}, q}:
+      cmp.f(nv, s ++ " rms " ++ F32.show(F32.sqrt((q / F32.from_nat(nv) : F32))), b, margin(nv, a))
+
+def cmp.d(+nv: Nat, s: String, a: Array<F32>, b: Array<F32>) -> String:
+  cmp.e(nv, s, rms.go(nv, 0, 0.0, Array.get(F32, a, 0), Array.get(F32, b, 0)))
+
+def cmp.c(+nv: Nat, mx: String, i: U32, a: Array<F32>, r: Array<F32> & U32) -> String:
   (b, j) = r
-  "max |diff| " ++ mx ++ " argmax " ++ U32.show(i) ++ " oracle's " ++ U32.show(j)
+  cmp.d(nv, "max |diff| " ++ mx ++ " argmax " ++ U32.show(i) ++ " oracle's " ++ U32.show(j), a, b)
 
 def cmp.b(+nv: Nat, mx: String, b: Array<F32>, r: Array<F32> & U32) -> String:
   (a, i) = r
-  cmp.c(mx, i, K.argmax(nv, 0, b))
+  cmp.c(nv, mx, i, a, K.argmax(nv, 0, b))
 
 def cmp.a(+nv: Nat, r: (Array<F32> & Array<F32>) & F32) -> String:
   match r:

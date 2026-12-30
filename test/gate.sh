@@ -12,7 +12,7 @@ mkdir -p "$out"
 bad=0
 for item in "$@"; do
   wav=${item%%:*}; lang=${item##*:}; name=$(basename "$wav" .wav)
-  "$cli" -m "$model" -f "$wav" -l "$lang" -t 4 -bs 1 -bo 1 -nf -ojf -of "$out/$name.ref" >"$out/$name.ref.txt" 2>"$out/$name.ref.log"
+  "$cli" -m "$model" -f "$wav" -l "$lang" -t 4 -bs 1 -bo 1 -nf ${CLI_FLAGS:-} -ojf -of "$out/$name.ref" >"$out/$name.ref.txt" 2>"$out/$name.ref.log"
   # a segment per line: its ids
   tr -d '\n\t' <"$out/$name.ref.json" | sed 's/"timestamps": {[^}]*}//g; s/"offsets": {[^}]*}//g; s/"text": "\([^"\\]\|\\.\)*"//g' \
     | grep -o '"tokens": \[[^]]*\]' | sed 's/"p": [0-9.e+-]*//g; s/"t_dtw": [0-9.e+-]*//g; s/[^0-9]\+/ /g; s/^ *//; s/ *$//' >"$out/$name.ref.ids"
