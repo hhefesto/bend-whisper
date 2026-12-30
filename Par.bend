@@ -36,3 +36,9 @@ def depth.go(fuel: Nat, +n: Nat, +least: Nat, ok: Bool, d: Nat) -> Nat:
 
 def depth(+n: Nat, +least: Nat) -> Nat:
   depth.go(6n, n, least, Nat.is_le(Nat.mul(2n, least), n), 0n)
+
+# range, handing the shared state back beside the result: the caller's own handle to `s`, for the next
+# use of the weights in it
+@unsafe
+def run(~S: Type, ~f: S -> U32 -> Nat -> Array<F32> -> Array<F32>, +d: Nat, +n: Nat, +s: S, y: Array<F32>) -> S & Array<F32>:
+  (s, range(~S, ~f, d, 0, n, s, y))

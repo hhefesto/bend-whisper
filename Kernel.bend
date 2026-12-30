@@ -243,3 +243,82 @@ def diff.go(n: Nat, +i: U32, +si: U32, +j: U32, +sj: U32, m: F32, ra: Array<F32>
 
 def diff(n: Nat, +i: U32, +si: U32, +j: U32, +sj: U32, m: F32, a: Array<F32>, b: Array<F32>) -> (Array<F32> & Array<F32>) & F32:
   diff.go(n, i, si, j, sj, m, Array.get(F32, a, i), Array.get(F32, b, j))
+
+# ---- copy.rows: `rows` runs of w cells, run r from src[si + r srow] to dst[di + r drow]; answers P2{src, dst}
+
+def copy.rows(rows: Nat, +w: Nat, +si: U32, +srow: U32, +di: U32, +drow: U32, p: TA.P2) -> TA.P2:
+  match rows p:
+    case 0n TA.P2{src, dst}:
+      TA.P2{src, dst}
+    case 1n+q TA.P2{src, dst}:
+      copy.rows(q, w, (si + srow : U32), srow, (di + drow : U32), drow, copy(w, si, 1, di, 1, src, dst))
+
+# the n cells of src from si, in a new array
+def slice(+n: Nat, +si: U32, src: Array<F32>) -> Array<F32>:
+  p2.b(copy(n, si, 1, 0, 1, src, zeros(n)))
+
+# the n cells of src from 0, written into dst from di; answers dst
+def put(n: Nat, +di: U32, src: Array<F32>, dst: Array<F32>) -> Array<F32>:
+  p2.b(copy(n, 0, 1, di, 1, src, dst))
+
+def u(n: Nat) -> U32:
+  U32.from_nat(n)
+
+def um(a: U32, b: U32) -> U32:
+  (a * b : U32)
+
+def ua(a: U32, b: U32) -> U32:
+  (a + b : U32)
+
+# ---- dots: out[io + i] = sum over t < k of a[ia + i da + t sa] * b[ib + i db + t sb], for i < n;
+# answers G{a, b, out}. One loop for a matrix · vector (rows of a against b), a head's scores (a query
+# against the rows of the keys) and a head's weighted sum (the weights against the columns of the values).
+
+def dots.put(+io: U32, out: Array<F32>, r: TA.R) -> TA.G:
+  match r:
+    case TA.R{a, b, x}:
+      TA.G{a, b, Array.set(F32, out, io, x)}
+
+def dots(n: Nat, +k: Nat, +ia: U32, +da: U32, +sa: U32, +ib: U32, +db: U32, +sb: U32, +io: U32, g: TA.G) -> TA.G:
+  match n g:
+    case 0n TA.G{a, b, out}:
+      TA.G{a, b, out}
+    case 1n+p TA.G{a, b, out}:
+      dots(p, k, (ia + da : U32), da, sa, (ib + db : U32), db, sb, (io + 1 : U32), dots.put(io, out, TA.dotg(k, ia, ib, sa, sb, 0.0, Array.get(F32, a, ia), Array.get(F32, b, ib))))
+
+# ---- fill: a[i + t] = v for t < n
+
+def fill(n: Nat, +i: U32, +v: F32, a: Array<F32>) -> Array<F32>:
+  match n:
+    case 0n:
+      a
+    case 1n+p:
+      fill(p, (i + 1 : U32), v, Array.set(F32, a, i, v))
+
+# ---- choosing
+
+def pick.f(c: Bool, a: F32, b: F32) -> F32:
+  match c:
+    case True{}:
+      a
+    case False{}:
+      b
+
+def pick.u(c: Bool, a: U32, b: U32) -> U32:
+  match c:
+    case True{}:
+      a
+    case False{}:
+      b
+
+# the index of the largest of the n cells from i (the first one, when several are equal), from the
+# best so far (bi, bx)
+def argmax.go(n: Nat, +i: U32, +bi: U32, +bx: F32, r: Array<F32> & F32) -> Array<F32> & U32:
+  match n r:
+    case 0n Tuple{a, x}:
+      (a, bi)
+    case 1n+p Tuple{a, +x}:
+      argmax.go(p, (i + 1 : U32), pick.u(F32.is_lt(bx, x), i, bi), pick.f(F32.is_lt(bx, x), x, bx), Array.get(F32, a, (i + 1 : U32)))
+
+def argmax(n: Nat, +i: U32, a: Array<F32>) -> Array<F32> & U32:
+  argmax.go(n, i, i, neg.inf(), Array.get(F32, a, i))

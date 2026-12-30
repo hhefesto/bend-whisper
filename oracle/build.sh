@@ -15,7 +15,9 @@ b=$(grep -n '^// split text into tokens' "$w" | cut -d: -f1)
 { cat "$here/mel_head.inc"; sed -n "${a},$((b - 1))p" "$w"; cat "$here/mel_main.inc"; } > "$out/mel.cpp"
 nix shell nixpkgs#gcc -c g++ -std=c++17 -O2 -pthread -o "$out/mel" "$out/mel.cpp"
 if [ -f "$here/logits.cpp" ]; then
-  nix shell nixpkgs#gcc -c g++ -std=c++17 -O2 -I"$lib/include" -o "$out/logits" "$here/logits.cpp" \
-    -L"$lib/lib" -lwhisper -Wl,-rpath,"$lib/lib"
+  # libwhisper's ggml (its backends are loaded at run time, as whisper-cli does)
+  g=$(dirname "$(nix shell nixpkgs#glibc.bin -c ldd "$lib/lib/libwhisper.so" | grep -o '/[^ ]*libggml\.so[^ ]*')")
+  nix shell nixpkgs#gcc -c g++ -std=c++17 -O2 -I"$lib/include" -I"$src/ggml/include" -o "$out/logits" "$here/logits.cpp" \
+    -L"$lib/lib" -lwhisper -L"$g" -lggml -lggml-base -Wl,-rpath,"$lib/lib" -Wl,-rpath,"$g"
 fi
 echo "built in $out"
