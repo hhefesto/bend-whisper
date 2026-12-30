@@ -30,8 +30,9 @@ Text to speech, and training on a voice, are not here.
 
 `in.wav` is PCM, 16 bits, 16 kHz, one or two channels (another rate is refused: `sox in.wav -r 16000
 out.wav`). `tokens` after the language prints every segment's token ids; `cuts SECONDS` prints the
-pieces only. As a library: `import hhefesto-whisper@1.0.0.0/Whisper.bend as W` (the hub), or the files
-beside yours.
+pieces only. As a library: `import hhefesto-whisper@1.0.0.0/Whisper.bend as W` (the Bend hub,
+0x3cb800c5dc2bbe7316642aca6bc6e75a, published at 5d0faed; fetched into an empty `BEND_LIB`, its
+`Main.bend` built and gave jfk.wav's text), or the files beside yours.
 
 ## The modules
 
