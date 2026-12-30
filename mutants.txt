@@ -1,0 +1,31 @@
+# The mutants: kind|||name|||file|||file checked|||old or def|||new or param|||why it is wrong
+# (mutants.zsh says how each is made and checked). A false variant of each law, a hypothesis a law
+# needs made vacuous, or a bug planted in the definition the law is about.
+
+# 1. WAV
+sub|||wav.round.rate|||LAWS.bend|||PROOF.bend|||{W.decode(W.encode(W.Pcm{rate, ws})) == Some{W.Pcm{rate, ws}} : Maybe<&2, W.Pcm>}|||{W.decode(W.encode(W.Pcm{rate, ws})) == Some{W.Pcm{Nat.add(rate, rate), ws}} : Maybe<&2, W.Pcm>}|||the rate read back is the rate, not the byte rate
+sub|||wav.round.rate.over|||LAWS.bend|||PROOF.bend|||  for fr: {W.over(W.le(rate)) == 0n : Nat}|||  for fr: Empty -> {W.over(W.le(rate)) == 0n : Nat}|||a rate of 2^32 or more is written without its high bytes
+sub|||wav.round.size.over|||LAWS.bend|||PROOF.bend|||  for fs: {W.over(W.le(W.size(ws))) == 0n : Nat}|||  for fs: Empty -> {W.over(W.le(W.size(ws))) == 0n : Nat}|||a data chunk of 2^32 bytes or more is written with a wrong size
+sub|||wav.big.endian|||Wav.bend|||PROOF.bend|||      r <> q <> rest|||      q <> r <> rest|||a word written high byte first is read back as another word
+sub|||wav.size.words|||Wav.bend|||PROOF.bend|||      2n+size(t)|||      1n+size(t)|||the data's size counts bytes, two a word: half the words would be read
+
+# 2. BPE
+sub|||bpe.round.any|||LAWS.bend|||PROOF.bend|||  for e: {Bp.encode(~B, ~eq, ~code, v, bs) == Some{ids} : Maybe<&2, List<&2, Nat>>}|||  for e: Empty -> {Bp.encode(~B, ~eq, ~code, v, bs) == Some{ids} : Maybe<&2, List<&2, Nat>>}|||tokens that are not the text's do not decode to it
+sub|||bpe.round.eq.yes|||LAWS.bend|||PROOF.bend|||  for e: {Bp.encode(~Nat, ~Nat.is_eq, ~(c => c), v, bs) == Some{ids} : Maybe<&2, List<&2, Nat>>}|||  for e: {Bp.encode(~Nat, ~(a => b => True{}), ~(c => c), v, bs) == Some{ids} : Maybe<&2, List<&2, Nat>>}|||with an equality that says yes to every pair of bytes, any token of the right length is taken off
+sub|||bpe.strip.unchecked|||Bpe.bend|||PROOF.bend|||          Bool.pick(Maybe<&2, List<&2, B>>, eq(a, b), strip(~B, ~eq, p2, t), None{})|||          strip(~B, ~eq, p2, t)|||a token's bytes taken off the text without comparing them
+sub|||bpe.app.swap|||LAWS.bend|||PROOF.bend|||List.append(&2, B, Bp.decode(~B, v, xs), Bp.decode(~B, v, ys))|||List.append(&2, B, Bp.decode(~B, v, ys), Bp.decode(~B, v, xs))|||the two texts in the other order
+sub|||bpe.decode.backwards|||Bpe.bend|||PROOF.bend|||      List.append(&2, B, tok(~B, v, id), decode(~B, v, t))|||      List.append(&2, B, decode(~B, v, t), tok(~B, v, id))|||the tokens' bytes last to first
+
+# 3. Pieces
+sub|||tree.join.swap|||Tree.bend|||PROOF.bend|||      op(a, b)|||      op(b, a)|||the two halves joined in the other order: right only in a commutative monoid
+sub|||tree.half.twice|||Tree.bend|||PROOF.bend|||fold(~A, ~M, ~op, ~e, ~f, p, List.drop(&2, A, xs, half(~A, xs)))|||fold(~A, ~M, ~op, ~e, ~f, p, List.take(&2, A, xs, half(~A, xs)))|||the first half folded twice, the second never
+sub|||tree.ext.unit.right|||LAWS.bend|||PROOF.bend|||  for ~lu: @a: M -> {op(e, a) == a : M}|||  for ~lu: @a: M -> {op(a, e) == a : M}|||a right unit alone does not make the fold of a list's halves the fold of the list
+sub|||pieces.app.swap|||LAWS.bend|||PROOF.bend|||~f, d, ps), T.fold(~A, ~List<&2, S>, ~(a => b => List.append(&2, S, a, b)), ~Nil{}, ~f, d, qs)) : List<&2, S>}|||~f, d, qs), T.fold(~A, ~List<&2, S>, ~(a => b => List.append(&2, S, a, b)), ~Nil{}, ~f, d, ps)) : List<&2, S>}|||the second run's text before the first's
+
+# 4. The round trip
+sub|||rt.vacuous|||Round.bend|||PROOF.bend|||  @+t: T -> {stt(tts(t)) == t : T}|||  @+t: T -> Empty -> {stt(tts(t)) == t : T}|||without the round trip there is no unit: no adjunction either way
+sub|||speech.r.same|||LAWS.bend|||PROOF.bend|||  K.HomR(~T, ~A, ~(a => b => Rd.Same(~T, a, b)), ~(a => b => Rd.Heard(~A, ~T, ~stt, a, b)), ~tts, ~stt)|||  K.HomR(~T, ~A, ~(a => b => Rd.Same(~T, a, b)), ~(a => b => Rd.Same(~A, a, b)), ~tts, ~stt)|||sounds under equality: a text heard in a sound does not make its speech that sound (the voice is lost)
+sub|||hearing.l.same|||LAWS.bend|||PROOF.bend|||  K.HomL(~A, ~T, ~(a => b => Rd.Heard(~A, ~T, ~stt, a, b)), ~(a => b => Rd.Same(~T, a, b)), ~stt, ~tts)|||  K.HomL(~A, ~T, ~(a => b => Rd.Same(~A, a, b)), ~(a => b => Rd.Same(~T, a, b)), ~stt, ~tts)|||sounds under equality: a sound is not the speech of what is heard in it
+sub|||homophones.any|||LAWS.bend|||PROOF.bend|||  for same: {tts(x) == tts(y) : A}|||  for same: Empty -> {tts(x) == tts(y) : A}|||two texts are not one text
+sub|||say.rt.backwards|||LAWS.bend|||PROOF.bend|||  Rd.RT(~List<&2, Nat>, ~List<&2, Nat>, ~Rd.hear, ~Rd.say)|||  Rd.RT(~List<&2, Nat>, ~List<&2, Nat>, ~Rd.say, ~Rd.hear)|||a sound heard and said again is not the sound
+sub|||say.lost.said|||LAWS.bend|||PROOF.bend|||  for e: {Rd.say(Rd.hear([1n, 2n])) == [1n, 2n] : List<&2, Nat>}|||  for e: {Rd.say(Rd.hear([1n, 1n])) == [1n, 1n] : List<&2, Nat>}|||a sound that say makes does come back
